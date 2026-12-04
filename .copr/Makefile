@@ -1,0 +1,21 @@
+# The .copr/Makefile gen-fedora-packaging.py writes for the other Regolith repos. faba-icon-theme has no
+# debian/ and isn't in porting/fedora/repos.json, so this file and fedora/faba-icon-theme.spec are kept by hand.
+# COPR SCM "make_srpm": make -f .copr/Makefile srpm outdir=<dir> [spec=<spec>]
+# Untagged commits get a snapshot release (<release>.<commit date>git<sha>) so every build upgrades;
+# a commit tagged fedora/v* (testing/stable) keeps the spec's release.
+spec ?= fedora/faba-icon-theme.spec
+outdir ?= $(CURDIR)/_srpm
+
+.PHONY: srpm
+srpm:
+	command -v rpmbuild >/dev/null && command -v git >/dev/null || dnf -y install rpm-build git-core tar gzip
+	git config --global --add safe.directory '*'
+	mkdir -p $(outdir)
+	set -e; name=$$(rpmspec -q --srpm --qf '%{name}' $(spec)); ver=$$(rpmspec -q --srpm --qf '%{version}' $(spec)); \
+	rel=$$(sed -n 's/^Release:[[:space:]]*\([^%]*\).*/\1/p' $(spec)); \
+	if ! git describe --exact-match --tags --match 'fedora/v*' >/dev/null 2>&1; then \
+	  rel=$$rel.$$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d.%H%M%S)git$$(git rev-parse --short=7 HEAD); fi; \
+	sed "s/^Release:.*/Release:        $$rel%{?dist}/" $(spec) > $(outdir)/$$name.spec; \
+	tar --exclude=.git --exclude=./_srpm --exclude=./_fedora_build --exclude=./_fedora_stage --exclude=./.fedora-patched \
+	    --exclude=./target --transform "s|^\.|$$name-$$ver|" -czf $(outdir)/$$name-$$ver.tar.gz .; \
+	rpmbuild -bs --define "_sourcedir $(outdir)" --define "_srcrpmdir $(outdir)" $(outdir)/$$name.spec
